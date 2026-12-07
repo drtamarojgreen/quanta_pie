@@ -89,15 +89,28 @@
 
 --
 -- Collection: gauntlet_layouts
--- Description: A room's tile grid. The obstacle stands on the north door tile;
---              the player arrives from the previous room on the south entry tile.
+-- Description: A room's tile grid. The last obstacle stands on the door tile, and the
+--              player arrives from the previous room on the entry tile. Each exit leaves
+--              through the outer wall on its side.
 -- Fields:
 --   - layout_id (NUMBER, PRIMARY KEY)
 --   - name (STRING)
 --   - width (NUMBER)
 --   - height (NUMBER)
 --   - door_x, door_y (NUMBER)
+--   - door_side (STRING: north, east, south or west; must lead into a wall)
 --   - entry_x, entry_y (NUMBER)
+--   - entry_side (STRING: north, east, south or west; must lead into a wall)
+--
+
+--
+-- Collection: gauntlet_layout_rows
+-- Description: A layout's floor plan, one row per line, which gives the room its shape.
+--              A layout with no rows is solid floor.
+-- Fields:
+--   - layout_id (NUMBER, FOREIGN KEY to gauntlet_layouts.layout_id)
+--   - row (NUMBER, from 0 at the top)
+--   - tiles (STRING of width characters: . for floor, # for wall)
 --
 
 --
@@ -111,6 +124,70 @@
 --   - kind (STRING, 'EI' or 'R')
 --   - slot (NUMBER, 1 and up)
 --   - x, y (NUMBER)
+--
+
+--
+-- Collection: gauntlet_restart_spawn_points
+-- Description: Where equipment moves each time a room restarts after a collapse, nearer
+--              the door each time. A layout with none keeps its spawn points. After the
+--              last restart listed, the equipment stays where it is.
+-- Fields:
+--   - restart_spawn_point_id (NUMBER, PRIMARY KEY)
+--   - layout_id (NUMBER, FOREIGN KEY to gauntlet_layouts.layout_id)
+--   - restart (NUMBER, from 1)
+--   - kind (STRING: EI or R)
+--   - slot (NUMBER; each restart places every slot the layout's spawn points have)
+--   - x, y (NUMBER; free floor)
+--
+
+--
+-- Collection: gauntlet_bonus_codes
+-- Description: Codes a player can enter for a spell of unlimited lives. Each works once per run.
+-- Fields:
+--   - code (STRING, PRIMARY KEY; letters and digits, not case-sensitive)
+--   - minutes (NUMBER: 15 or 30)
+--
+
+--
+-- Collection: gauntlet_obstacle_boards
+-- Description: The shape inside an obstacle a player can step into and take apart by
+--              reframing and problem solving. An obstacle with no rows here cannot be entered.
+-- Fields:
+--   - room_id (NUMBER, FOREIGN KEY to gauntlet_rooms.room_id)
+--   - sequence (NUMBER; the obstacle's place in its room's clearing order)
+--   - row (NUMBER, from 0 at the top)
+--   - tiles (STRING: . for empty, # for a block; square, one connected shape, up to 20 blocks)
+--
+
+--
+-- Collection: gauntlet_skills
+-- Description: The skills built on obstacle boards by lining up four wands. Each appears on
+--              boards from its first room on. Reframing and problem solving must be available
+--              on every board.
+-- Fields:
+--   - symbol (STRING: F reframing, P problem solving, T thought records, W self-monitoring,
+--             V perspective-taking, M mindfulness)
+--   - name (STRING)
+--   - first_room (NUMBER)
+--   - description (STRING)
+--
+
+--
+-- Collection: gauntlet_board_difficulty
+-- Description: How hard wands are on obstacle boards from a room on. Rows must get harder,
+--              or stay level, as the rooms go up.
+-- Fields:
+--   - from_room (NUMBER)
+--   - pushes_to_line (NUMBER, 1 to 4: every grid dealt takes at least this many pushes to make a line)
+--   - uses_per_line (NUMBER: uses of a skill that a line earns)
+--
+
+--
+-- Collection: journal_prompts
+-- Description: The idea questions the journal screen offers. Add or change them freely.
+-- Fields:
+--   - prompt_id (NUMBER, PRIMARY KEY; they are offered in this order)
+--   - prompt (STRING)
 --
 
 --

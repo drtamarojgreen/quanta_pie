@@ -41,6 +41,16 @@ int WindowsConsole::getChar() {
     return _getch();
 }
 
+bool WindowsConsole::waitForKey(int milliseconds) {
+    for (int waited = 0; waited < milliseconds; waited += 50) {
+        if (_kbhit()) {
+            return true;
+        }
+        Sleep(50);
+    }
+    return _kbhit() != 0;
+}
+
 int WindowsConsole::getConsoleWidth() const {
     CONSOLE_SCREEN_BUFFER_INFO csbi;
     GetConsoleScreenBufferInfo(hConsole, &csbi);

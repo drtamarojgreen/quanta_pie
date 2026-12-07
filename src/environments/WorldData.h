@@ -18,6 +18,19 @@ public:
     explicit WorldDataError(const std::string& message) : std::runtime_error(message) {}
 };
 
+struct SkillRecord {
+    char symbol = 0;     // Its wand, and the key that uses it unless it has one of its own
+    std::string name;
+    int first_room = 1;  // Its wands appear on boards from this room on
+    std::string description;
+};
+
+struct BoardDifficulty {
+    int from_room = 1;
+    int pushes_to_line = 1; // Every grid dealt takes at least this many pushes to make a line
+    int uses_per_line = 3;  // Uses of a skill that a line earns
+};
+
 struct RoomRecord {
     int id = 0;
     std::string name;
@@ -62,19 +75,33 @@ struct EquipmentRecord {
  * Tables (see sql/game_data.sql for the schema):
  *   gauntlet_rooms.csv            room_id,name,description,layout_id
  *   gauntlet_room_obstacles.csv   room_obstacle_id,room_id,sequence,obstacle_type
- *   gauntlet_layouts.csv          layout_id,name,width,height,door_x,door_y,entry_x,entry_y
+ *   gauntlet_layouts.csv          layout_id,name,width,height,door_x,door_y,door_side,entry_x,entry_y,entry_side
+ *   gauntlet_layout_rows.csv      layout_id,row,tiles
  *   gauntlet_spawn_points.csv     spawn_point_id,layout_id,kind,slot,x,y
+ *   gauntlet_restart_spawn_points.csv  restart_spawn_point_id,layout_id,restart,kind,slot,x,y
  *   gauntlet_obstacle_points.csv  obstacle_point_id,layout_id,slot,x,y
  *   gauntlet_hazards.csv          hazard_id,layout_id,x,y,damage,name,description
  *   gauntlet_exits.csv            exit_id,from_room_id,to_room_id,direction,description
  *   gauntlet_obstacles.csv        obstacle_type,symbol,name,description
  *   gauntlet_equipment.csv        equipment_id,kind,slot,name,description
+ *   gauntlet_bonus_codes.csv      code,minutes
+ *   gauntlet_obstacle_boards.csv  room_id,sequence,row,tiles
+ *   gauntlet_skills.csv           symbol,name,first_room,description
+ *   gauntlet_board_difficulty.csv from_room,pushes_to_line,uses_per_line
+ *   journal_prompts.csv           prompt_id,prompt
  */
 struct WorldData {
     static const char* const kRoomsFile;
     static const char* const kRoomObstaclesFile;
     static const char* const kLayoutsFile;
+    static const char* const kLayoutRowsFile;
     static const char* const kSpawnPointsFile;
+    static const char* const kRestartSpawnPointsFile;
+    static const char* const kBonusCodesFile;
+    static const char* const kObstacleBoardsFile;
+    static const char* const kSkillsFile;
+    static const char* const kBoardDifficultyFile;
+    static const char* const kJournalPromptsFile;
     static const char* const kObstaclePointsFile;
     static const char* const kHazardsFile;
     static const char* const kExitsFile;
@@ -87,6 +114,16 @@ struct WorldData {
     std::map<int, ObstacleRecord> obstacles; // By obstacle type
     std::map<int, EquipmentRecord> ei_equipment; // By slot
     std::map<int, EquipmentRecord> r_equipment;  // By slot
+    std::map<std::string, int> bonus_codes; // Upper-case code -> minutes of unlimited lives
+    std::map<std::pair<int, int>, std::vector<std::string>> obstacle_boards; // (room, sequence) -> the shape inside
+    std::vector<SkillRecord> skills; // In the order they are introduced
+    std::vector<BoardDifficulty> board_difficulty; // By from_room, rising
+    std::vector<std::string> journal_prompts; // The journal's idea questions, by prompt_id
+
+    BoardDifficulty difficultyFor(int room_number) const;
+
+    std::string wandKindsFor(int room_number) const; // The wand symbols on that room's boards
+    const SkillRecord* skillFor(char symbol) const;
 
     /**
      * @brief Reads and validates every table in a directory.
@@ -102,8 +139,11 @@ struct WorldData {
 
     const EquipmentRecord& equipmentFor(EquipmentKind kind, int slot) const;
 
+    static constexpr size_t kMaxBonusCodeLength = 16;
+
     // Characters the map already uses, so no obstacle may take them as its symbol
     static const char* const kReservedSymbols;
+    static constexpr char kEnterableSymbol = 'X'; // Drawn for any obstacle that can be entered
 };
 
 #endif // WORLD_DATA_H

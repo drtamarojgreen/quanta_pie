@@ -15,6 +15,7 @@ namespace {
 const int kExtendedKeyPrefix = 224;
 const int kFunctionKeyPrefix = 0;
 const int kEnter = '\r';
+const int kKeyWaitMilliseconds = 1000;
 
 std::unique_ptr<Console> makePlatformConsole() {
 #ifdef _WIN32
@@ -53,6 +54,28 @@ const char* eventName(GameEventType type) {
         case GameEventType::StatusChanged:       return "StatusChanged";
         case GameEventType::Dashed:              return "Dashed";
         case GameEventType::Collapsed:           return "Collapsed";
+        case GameEventType::OutOfLives:          return "OutOfLives";
+        case GameEventType::LivesRegained:       return "LivesRegained";
+        case GameEventType::RoomRestarted:       return "RoomRestarted";
+        case GameEventType::BonusCodeAccepted:   return "BonusCodeAccepted";
+        case GameEventType::BonusCodeRejected:   return "BonusCodeRejected";
+        case GameEventType::BonusExpired:        return "BonusExpired";
+        case GameEventType::ObstacleEntered:     return "ObstacleEntered";
+        case GameEventType::ObstacleLeft:        return "ObstacleLeft";
+        case GameEventType::ObstacleReframed:    return "ObstacleReframed";
+        case GameEventType::ObstacleSolved:      return "ObstacleSolved";
+        case GameEventType::ObstacleDismantled:  return "ObstacleDismantled";
+        case GameEventType::SkillBuilt:          return "SkillBuilt";
+        case GameEventType::SkillIntroduced:     return "SkillIntroduced";
+        case GameEventType::JournalSaved:        return "JournalSaved";
+        case GameEventType::JournalReward:       return "JournalReward";
+        case GameEventType::JournalFailed:       return "JournalFailed";
+        case GameEventType::JournalExported:     return "JournalExported";
+        case GameEventType::JournalPrinted:      return "JournalPrinted";
+        case GameEventType::JournalMoved:        return "JournalMoved";
+        case GameEventType::JournalRecovered:    return "JournalRecovered";
+        case GameEventType::Autosaved:           return "Autosaved";
+        case GameEventType::AutosaveFailed:      return "AutosaveFailed";
         case GameEventType::Defeated:            return "Defeated";
         case GameEventType::Looked:              return "Looked";
         case GameEventType::Waited:              return "Waited";
@@ -118,6 +141,10 @@ const Gauntlet& Game::getGauntlet() const {
     return gauntlet;
 }
 
+Gauntlet& Game::getGauntlet() {
+    return gauntlet;
+}
+
 const Profiler& Game::getProfiler() const {
     return profiler;
 }
@@ -141,9 +168,12 @@ bool Game::runWelcomeMenu() {
                    << traits.title << ": " << traits.description << std::endl;
         }
         output << "Mode (press H): " << (options.hardcore ? "hardcore, where collapsing ends the run and deletes its save"
-                                                          : "normal, where collapsing sends you back to the room's entry")
+                                                          : "normal, where collapsing costs one of your 5 lives and restarts the room")
                << std::endl;
         output << "Press L and a slot number (1-" << Gauntlet::kSaveSlots << ") to continue a saved game." << std::endl;
+        if (gauntlet.hasAutosave()) {
+            output << "Press A to continue from your last autosave." << std::endl;
+        }
         output << std::endl << (choosing_slot ? "Load which slot?" : "Press Enter to begin...") << std::endl;
 
         int key = console->getChar();
@@ -172,6 +202,15 @@ bool Game::runWelcomeMenu() {
             options.hardcore = !options.hardcore;
         } else if (key == 'l' || key == 'L') {
             choosing_slot = true;
+        } else if ((key == 'a' || key == 'A') && gauntlet.hasAutosave()) {
+            bool loaded = gauntlet.loadAutosave();
+            GameEvent event;
+            while (gauntlet.pollEvent(event)) {
+                logEvent(event);
+            }
+            if (loaded) {
+                return true;
+            }
         } else if (key == kEnter) {
             gauntlet.newGame(options);
             return true;
@@ -264,10 +303,32 @@ void Game::gameLoop() {
     frame.clear(); // The welcome screen is up: draw the first frame in full
     while (!gauntlet.isQuitRequested() && !g_signal_received) {
         displayGameScreen(); // Refresh screen at the start of every turn
+        // Wait a little at a time, so that autosaves still happen while the player is away
+        while (!console->waitForKey(kKeyWaitMilliseconds) && !g_signal_received) {
+            if (tickAndLog()) {
+                displayGameScreen();
+            }
+        }
+        if (g_signal_received) {
+            break;
+        }
         int key = console->getChar();
         if (key < 0) {
             break; // End of input
         }
         processKey(key);
+        tickAndLog();
     }
+    gauntlet.autosave(); // However the game is stopping, unless it is a crash, nothing since the last one is lost
+}
+
+bool Game::tickAndLog() {
+    if (!gauntlet.tick()) {
+        return false;
+    }
+    GameEvent event;
+    while (gauntlet.pollEvent(event)) {
+        logEvent(event);
+    }
+    return true;
 }

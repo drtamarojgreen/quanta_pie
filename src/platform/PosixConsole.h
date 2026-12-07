@@ -20,6 +20,7 @@ public:
     void clear() override;
     void setCursorPosition(int x, int y) override;
     int getChar() override;
+    bool waitForKey(int milliseconds) override;
     int getConsoleWidth() const override;
     void setColor(ConsoleColor color) override;
 

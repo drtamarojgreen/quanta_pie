@@ -23,6 +23,17 @@ const std::pair<Command, const char*> kCommandNames[] = {
     {Command::ShowHelp, "help"},
     {Command::Save, "save"},
     {Command::Load, "load"},
+    {Command::ShowJournal, "show_journal"},
+    {Command::ExportJournal, "export_journal"},
+    {Command::PrintJournal, "print_journal"},
+    {Command::ChangeJournalFile, "change_journal_file"},
+    {Command::JournalIdea, "journal_idea"},
+    {Command::EnterCode, "enter_code"},
+    {Command::EnterObstacle, "enter_obstacle"},
+    {Command::ThoughtRecord, "thought_record"},
+    {Command::SelfMonitor, "self_monitor"},
+    {Command::TakePerspective, "take_perspective"},
+    {Command::Mindfulness, "mindfulness"},
     {Command::NewGame, "new_game"},
     {Command::Quit, "quit"},
 };
@@ -67,6 +78,17 @@ void KeyBindings::resetToDefaults() {
     bind('h', Command::ShowHelp);
     bind('S', Command::Save);
     bind('L', Command::Load);
+    bind('C', Command::EnterCode);
+    bind('J', Command::ShowJournal);
+    bind('X', Command::ExportJournal);
+    bind('P', Command::PrintJournal);
+    bind('F', Command::ChangeJournalFile);
+    bind('I', Command::JournalIdea);
+    bind('E', Command::EnterObstacle);
+    bind('T', Command::ThoughtRecord);
+    bind('W', Command::SelfMonitor);
+    bind('V', Command::TakePerspective);
+    bind('M', Command::Mindfulness);
     bind('N', Command::NewGame);
     bind('Q', Command::Quit);
 }

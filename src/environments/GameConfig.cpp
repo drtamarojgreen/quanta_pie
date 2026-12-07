@@ -56,6 +56,8 @@ GameConfig GameConfig::parse(std::istream& in) {
             config.data_directory = value;
         } else if (key == "save_directory" && !value.empty()) {
             config.options.save_directory = value;
+        } else if (key == "journal_file" && !value.empty()) {
+            config.options.journal_file = value;
         } else if (key == "background") {
             if (!backgroundFromName(value, config.options.background)) {
                 throw ConfigError(where + "background must be balanced, steadfast, swift or grounded");

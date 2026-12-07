@@ -25,7 +25,8 @@ public:
  *
  *   # Lines starting with # are comments
  *   data_directory = sql          # Where the gauntlet_*.csv tables are
- *   save_directory = .            # Where save slots are written
+ *   save_directory = .            # Where save slots and journal exports are written
+ *   journal_file =                # Always keep the journal here (normally ~/my-journal.csv, or where the player moved it)
  *   background = balanced         # balanced, steadfast, swift or grounded
  *   mode = normal                 # normal, or hardcore (permadeath)
  *   tutorial = on                 # One-time tips

@@ -35,6 +35,7 @@ public:
 
     bool isCleared() const;
     void clear();
+    void reopen(); // Stands again when its room restarts
 
     static int requiredEmotionalIntelligenceFor(int type);
     static int requiredResilienceFor(int type);

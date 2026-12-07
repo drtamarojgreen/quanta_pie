@@ -1,5 +1,6 @@
 #include "PosixConsole.h"
 #include <cstdio>
+#include <poll.h>
 #include <iostream>
 #include <sys/ioctl.h>
 #include <termios.h>
@@ -94,6 +95,16 @@ int PosixConsole::getChar() {
         return kExtendedKeyPrefix;
     }
     return ch == '\n' ? '\r' : ch; // Windows' _getch() reports Enter as '\r'
+}
+
+bool PosixConsole::waitForKey(int milliseconds) {
+    if (pending_scan_code >= 0) {
+        return true;
+    }
+    std::cout << std::flush;
+    RawMode raw; // Otherwise the terminal holds keys back until Enter
+    pollfd input = {STDIN_FILENO, POLLIN, 0};
+    return poll(&input, 1, milliseconds) > 0; // Also true when input has ended, so getChar() can say so
 }
 
 int PosixConsole::getConsoleWidth() const {

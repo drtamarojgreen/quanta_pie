@@ -44,6 +44,7 @@ public:
     // Inventory methods
     bool takeTool(Tool* tool); // Returns false if the tool would exceed the carry capacity
     void dropTool(Tool* tool);
+    void releaseTool(Tool* tool); // Lets go of a tool without leaving it in the room
     const std::vector<Tool*>& getTools() const;
     int getCarryWeight() const;
     int getCarryCapacity() const;
@@ -73,8 +74,10 @@ public:
     // Obstacles
     bool canClear(const Obstacle* obstacle) const; // Needs enough EI and R, and to be adjacent if both are placed
     bool clearObstacle(Obstacle* obstacle); // Spends the required EI and R, then clears and removes the obstacle
+    void dismantleObstacle(Obstacle* obstacle); // Clears and removes it without spending any EI or R
     Obstacle* getBlockingObstacle(const std::string& direction) const;
     int getObstaclesCleared() const;
+    void forgetClearedObstacles(int count); // Those obstacles stand again after a room restart
 
 private:
     int id;

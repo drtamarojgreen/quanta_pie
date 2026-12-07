@@ -60,6 +60,10 @@ void Obstacle::clear() {
     cleared = true;
 }
 
+void Obstacle::reopen() {
+    cleared = false;
+}
+
 int Obstacle::requiredEmotionalIntelligenceFor(int type) {
     return std::min(validated(type), 5);
 }

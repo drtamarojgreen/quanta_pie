@@ -47,6 +47,9 @@ namespace Hud {
     std::vector<std::string> renderStats(const Gauntlet& game);
     std::vector<std::string> renderBestiary(const Gauntlet& game); // Obstacle types met so far
     std::vector<std::string> renderHelp(const Gauntlet& game);
+    std::vector<std::string> renderJournal(const Gauntlet& game);
+    std::vector<std::string> renderObstacleBoard(const Gauntlet& game); // The shape inside an obstacle
+    std::vector<std::string> renderWandGrid(const Gauntlet& game);      // The tools that build skills there
 
     // The full frame for the game's current view, with colours
     std::vector<StyledLine> renderStyledScreen(const Gauntlet& game);

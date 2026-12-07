@@ -64,6 +64,7 @@ public:
     int getResilienceCollected() const;
     int getEmotionalIntelligenceSpent() const;
     int getResilienceSpent() const;
+    void revokeClear(int type); // That obstacle stands again after a room restart
     int getObstaclesCleared() const;
     int getObstaclesCleared(int type) const;
     int getDamageTaken() const;

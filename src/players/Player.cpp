@@ -78,6 +78,11 @@ const std::vector<Tool*>& Player::getTools() const {
     return tools;
 }
 
+void Player::releaseTool(Tool* tool) {
+    tools.erase(std::remove(tools.begin(), tools.end(), tool), tools.end());
+    recalculateInventory();
+}
+
 void Player::dropTool(Tool* tool) {
     if (tool && currentRoom) {
         // Remove the tool from the player's inventory
@@ -183,6 +188,15 @@ bool Player::clearObstacle(Obstacle* obstacle) {
     return true;
 }
 
+void Player::dismantleObstacle(Obstacle* obstacle) {
+    obstacle->clear();
+    if (currentRoom) {
+        currentRoom->removeObject(obstacle);
+    }
+    obstaclesCleared++;
+    incrementScore(obstacle->getType());
+}
+
 Obstacle* Player::getBlockingObstacle(const std::string& direction) const {
     if (!currentRoom) {
         return nullptr;
@@ -198,6 +212,10 @@ Obstacle* Player::getBlockingObstacle(const std::string& direction) const {
 
 int Player::getObstaclesCleared() const {
     return obstaclesCleared;
+}
+
+void Player::forgetClearedObstacles(int count) {
+    obstaclesCleared = std::max(0, obstaclesCleared - count);
 }
 
 int Player::getHealth() const {

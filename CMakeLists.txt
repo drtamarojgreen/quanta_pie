@@ -1,13 +1,19 @@
 # Cross-platform build for Quanta_Pie (Windows and Linux).
 #
 #   cmake -S . -B build
-#   cmake --build build
+#   cmake --build build             # optimized by default; add -DCMAKE_BUILD_TYPE=Debug to debug
 #   ctest --test-dir build          # run the tests
 #   cmake --build build --target package   # a .zip (Windows) or .tar.gz (Linux) of the game and its data
 #
 # Run the game from the project root (or an unpacked package) so it finds sql/.
 cmake_minimum_required(VERSION 3.16)
 project(QuantaPie VERSION 1.0.0 LANGUAGES CXX)
+
+# Optimize unless told otherwise. Multi-config generators (Visual Studio) choose with --config instead.
+get_property(QUANTAPIE_MULTI_CONFIG GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+if(NOT QUANTAPIE_MULTI_CONFIG AND NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

@@ -57,11 +57,13 @@ public:
     void start();
 
     const Gauntlet& getGauntlet() const;
+    Gauntlet& getGauntlet();
     const Profiler& getProfiler() const;
 
 private:
     bool runWelcomeMenu(); // Returns false if input ends before the game begins
     void gameLoop();
+    bool tickAndLog(); // True if something new is worth drawing
     void displayGameScreen();
     void writeStyled(const Hud::StyledLine& line);
     void processKey(int key);

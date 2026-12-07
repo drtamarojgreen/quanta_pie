@@ -51,6 +51,13 @@ public:
     virtual int getChar() = 0;
 
     /**
+     * @brief Waits for a key without taking it, so the game can do timed work while the player is away.
+     * @param milliseconds How long to wait.
+     * @return True if getChar() has something to read, or would not wait; false if the time ran out.
+     */
+    virtual bool waitForKey(int milliseconds) { (void)milliseconds; return true; }
+
+    /**
      * @brief Gets the width of the console window.
      * @return The width of the console window in characters.
      */

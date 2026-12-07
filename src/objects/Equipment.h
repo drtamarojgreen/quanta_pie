@@ -33,6 +33,7 @@ public:
     void consume();
     bool isSpawned() const;
     void spawn();
+    void reset(); // Back to waiting off the map, when its room restarts
 
 private:
     EquipmentKind kind;

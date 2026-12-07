@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <functional>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -52,6 +53,12 @@ GameConfig plainConfig() {
     GameConfig config;
     config.data_directory = kSqlDir;
     config.color = false;
+    // Autosaves and journals from these tests stay away from the project and the real home directory
+    static const std::string kQuiet = (std::filesystem::temp_directory_path() / "quantapie_game_tests").string();
+    std::filesystem::create_directories(kQuiet);
+    std::filesystem::remove(kQuiet + "/quantapie_autosave.sav");
+    config.options.save_directory = kQuiet;
+    config.options.home_directory = kQuiet;
     return config;
 }
 
@@ -92,6 +99,62 @@ bool testGame_WelcomeMenuChoosesBackgroundAndMode() {
     ASSERT_EQ(gauntlet.getPlayer().getMaxHealth(), 80);
     ASSERT_TRUE(output.str().find("[x] 3 Swift: 80 health; dash every 2 turns.") != std::string::npos);
     ASSERT_TRUE(output.str().find("Mode (press H): hardcore") != std::string::npos);
+    return true;
+}
+
+// A console that is idle at first, moving the game's clock on so that an autosave comes due
+class IdleConsole : public ScriptedConsole {
+public:
+    IdleConsole(std::vector<int> keys, int idle_waits) : ScriptedConsole(std::move(keys)), idle_waits(idle_waits) {}
+    bool waitForKey(int) override {
+        waits++;
+        if (idle_waits > 0) {
+            idle_waits--;
+            if (on_idle) {
+                on_idle();
+            }
+            return false;
+        }
+        return true;
+    }
+    std::function<void()> on_idle;
+    int waits = 0;
+
+private:
+    int idle_waits;
+};
+
+// BDD-style test: the game autosaves while the player is away from the keyboard, and on stopping
+bool testGame_AutosavesWhileIdleAndOnQuit() {
+    GameConfig config = plainConfig();
+    std::filesystem::path saved = std::filesystem::path(config.options.save_directory) / "quantapie_autosave.sav";
+    std::ostringstream output;
+    auto console = std::make_unique<IdleConsole>(std::vector<int>{kEnter, 'Q'}, 3);
+    IdleConsole* idle = console.get();
+    Game game(config, std::move(console), output);
+    long long now = 1000000;
+    game.getGauntlet().setClock([&now]() { return now; });
+    idle->on_idle = [&now]() { now += 6 * 60 * 1000; };
+    game.start();
+
+    // THEN it autosaved with no key pressed, and showed it on screen
+    ASSERT_TRUE(idle->waits >= 3);
+    ASSERT_TRUE(output.str().find("Autosaved.") != std::string::npos);
+    ASSERT_TRUE(std::filesystem::exists(saved));
+
+    // WHEN the game is started again, THEN the welcome screen offers it, and A loads it
+    std::ostringstream again;
+    Game next(config, std::make_unique<ScriptedConsole>(std::vector<int>{'A', 'Q'}), again);
+    next.start();
+    ASSERT_TRUE(again.str().find("Press A to continue from your last autosave.") != std::string::npos);
+    ASSERT_TRUE(again.str().find("Autosave loaded") != std::string::npos);
+    std::filesystem::remove(saved);
+
+    // AND with no autosave there is no such offer, and A does nothing
+    std::ostringstream fresh;
+    Game none(plainConfig(), std::make_unique<ScriptedConsole>(std::vector<int>{'A'}), fresh);
+    none.start();
+    ASSERT_TRUE(fresh.str().find("autosave") == std::string::npos);
     return true;
 }
 
@@ -188,12 +251,13 @@ bool testGame_ColorsAndConfigBindings() {
 bool testHud_StyledColors() {
     Gauntlet game(kSqlDir);
     std::vector<Hud::StyledLine> lines = Hud::renderStyledScreen(game);
-    ASSERT_EQ(lines[1].text.substr(0, 15), "|......?......|");
+    ASSERT_EQ(lines[1].text.substr(0, 15), "  ##...?...##  ");
     ASSERT_TRUE(lines[1].colors[7] == ConsoleColor::Red);      // ? Self-Doubt
     ASSERT_TRUE(lines[3].colors[3] == ConsoleColor::Cyan);     // E at (2,2)
     ASSERT_TRUE(lines[4].colors[4] == ConsoleColor::Magenta);  // : at (3,3)
     ASSERT_TRUE(lines[7].colors[7] == ConsoleColor::White);    // @ at (6,6)
-    ASSERT_TRUE(lines[1].colors[1] == ConsoleColor::Default);  // Floor
+    ASSERT_TRUE(lines[1].colors[4] == ConsoleColor::Default);  // Floor
+    ASSERT_TRUE(lines[1].colors[3] == ConsoleColor::Default);  // Wall
     size_t health = lines[2].text.find("Health");
     ASSERT_TRUE(lines[2].colors[health] == ConsoleColor::Green);
     return true;
@@ -207,9 +271,10 @@ bool testGame_ScreenShakesOnHits() {
     Game game(plainConfig(), std::move(console), output);
     game.start();
     std::string text = output.str();
-    size_t shaken = text.find(" +------^------+");
+    const std::string top_wall = "   ####^####";
+    size_t shaken = text.find(" " + top_wall);
     ASSERT_TRUE(shaken != std::string::npos);
-    ASSERT_TRUE(text.find("+------^------+", shaken + 2) != std::string::npos); // Then back in place
+    ASSERT_TRUE(text.find(top_wall, shaken + 2) != std::string::npos); // Then back in place
     return true;
 }
 
@@ -333,6 +398,7 @@ bool testProfiler_RecordsSections() {
 
 // Function to register all console frontend tests with the runner
 void registerGameTests(TestRunner& runner) {
+    runner.addTest("testGame_AutosavesWhileIdleAndOnQuit", testGame_AutosavesWhileIdleAndOnQuit);
     runner.addTest("testGame_ArrowKeysAndQuit", testGame_ArrowKeysAndQuit);
     runner.addTest("testGame_WelcomeMenuChoosesBackgroundAndMode", testGame_WelcomeMenuChoosesBackgroundAndMode);
     runner.addTest("testGame_WelcomeMenuLoadsASlot", testGame_WelcomeMenuLoadsASlot);

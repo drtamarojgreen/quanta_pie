@@ -28,3 +28,8 @@ bool Equipment::isSpawned() const {
 void Equipment::spawn() {
     spawned = true;
 }
+
+void Equipment::reset() {
+    consumed = false;
+    spawned = false;
+}

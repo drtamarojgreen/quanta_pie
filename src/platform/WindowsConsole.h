@@ -43,6 +43,7 @@ public:
      * @return The ASCII value of the character read.
      */
     int getChar() override;
+    bool waitForKey(int milliseconds) override;
 
     /**
      * @brief Gets the width of the console window.

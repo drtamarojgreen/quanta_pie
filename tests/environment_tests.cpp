@@ -384,15 +384,15 @@ bool testEnvironment_ObstacleTypesAreDistinct() {
 // Test case: the spawn points hold exactly the active obstacle's equipment, and refill for the next
 bool testEnvironment_FixedSpawnPointsRefillPerObstacle() {
     Environment env(kSqlDir);
-    // The shipped spawn points (sql/gauntlet_spawn_points.csv)
-    const std::vector<Position> ei_spawns = {{2, 2}, {4, 2}, {6, 2}, {8, 2}, {10, 2}};
-    const std::vector<Position> r_spawns = {{2, 4}, {4, 4}, {6, 4}, {8, 4}, {10, 4}};
     int total_ei = 0;
     int total_r = 0;
     for (int number = 1; number <= env.getRoomCount(); ++number) {
         const RoomLayout& layout = env.getLayout(number);
-        ASSERT_TRUE(layout.ei_spawns == ei_spawns);
-        ASSERT_TRUE(layout.r_spawns == r_spawns);
+        // Each room has its own spawn points (sql/gauntlet_spawn_points.csv)
+        const std::vector<Position>& ei_spawns = layout.ei_spawns;
+        const std::vector<Position>& r_spawns = layout.r_spawns;
+        ASSERT_EQ(ei_spawns.size(), 5u);
+        ASSERT_EQ(r_spawns.size(), 5u);
 
         for (const Obstacle* obstacle : env.getObstacles(number)) {
             // Each obstacle's wave fills the first N spawn points of each kind, in order

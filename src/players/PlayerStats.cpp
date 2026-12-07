@@ -100,6 +100,12 @@ std::vector<Achievement> PlayerStats::recordClear(int type, int ei, int r, int t
     return unlocked;
 }
 
+void PlayerStats::revokeClear(int type) {
+    if (type >= 0 && type < static_cast<int>(cleared_by_type.size()) && cleared_by_type[type] > 0) {
+        cleared_by_type[type]--;
+    }
+}
+
 int PlayerStats::getTurns() const { return turns; }
 int PlayerStats::getSteps() const { return steps; }
 int PlayerStats::getWaits() const { return waits; }

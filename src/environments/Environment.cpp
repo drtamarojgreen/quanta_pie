@@ -78,6 +78,7 @@ void Environment::build(const WorldData& data) {
         room_obstacles.push_back(std::move(in_room));
         rooms.push_back(std::move(room));
         layouts.push_back(layout);
+        room_restarts.push_back(0);
         spawnEquipmentForActiveObstacle(number);
     }
 
@@ -180,6 +181,60 @@ int Environment::spawnEquipmentForActiveObstacle(int room_number) {
         }
     }
     return spawned;
+}
+
+int Environment::getRoomRestarts(int room_number) const {
+    return getRoom(room_number) ? room_restarts[room_number - 1] : 0;
+}
+
+void Environment::setRoomRestarts(int room_number, int restarts) {
+    if (getRoom(room_number)) {
+        room_restarts[room_number - 1] = restarts;
+        placeEquipment(room_number);
+    }
+}
+
+void Environment::placeEquipment(int room_number) {
+    const RoomLayout& layout = layouts[room_number - 1];
+    int restarts = room_restarts[room_number - 1];
+    const std::vector<Position>& ei_tiles = layout.eiSpawnsAfter(restarts);
+    const std::vector<Position>& r_tiles = layout.rSpawnsAfter(restarts);
+    for (Obstacle* obstacle : getObstacles(room_number)) {
+        size_t ei = 0;
+        size_t r = 0;
+        for (Equipment* piece : getEquipmentFor(obstacle)) {
+            piece->setPosition(piece->getKind() == EquipmentKind::EmotionalIntelligence ? ei_tiles[ei++] : r_tiles[r++]);
+        }
+    }
+}
+
+void Environment::retireEquipmentFor(const Obstacle* obstacle) {
+    Room* room = getRoom(obstacle->getRoomId());
+    for (Equipment* piece : getEquipmentFor(obstacle)) {
+        room->removeObject(piece);
+        piece->spawn();
+        piece->consume();
+    }
+}
+
+void Environment::restartRoom(int room_number) {
+    Room* room = getRoom(room_number);
+    if (!room) {
+        return;
+    }
+    for (Obstacle* obstacle : getObstacles(room_number)) {
+        if (obstacle->isCleared()) {
+            obstacle->reopen();
+            room->addObject(obstacle);
+        }
+        for (Equipment* piece : getEquipmentFor(obstacle)) {
+            room->removeObject(piece);
+            piece->reset();
+        }
+    }
+    room_restarts[room_number - 1]++;
+    placeEquipment(room_number);
+    spawnEquipmentForActiveObstacle(room_number);
 }
 
 const std::vector<std::unique_ptr<Obstacle>>& Environment::getAllObstacles() const {

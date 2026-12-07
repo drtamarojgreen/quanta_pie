@@ -1,7 +1,7 @@
 # Builds and runs the test suite on Linux: make -C tests
 # Builds and runs the game on Linux:       make -C tests play
 CXX ?= g++
-CXXFLAGS ?= -std=c++17 -Wall -Wextra
+CXXFLAGS ?= -std=c++17 -O2 -Wall -Wextra
 CPPFLAGS += -I../src -DQUANTAPIE_SQL_DIR='"$(abspath ../sql)"'
 
 # Everything except the Windows console and the programs' main() functions

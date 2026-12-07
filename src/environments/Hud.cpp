@@ -1,6 +1,7 @@
 #include "Hud.h"
 #include "Gauntlet.h"
 #include <algorithm>
+#include <map>
 #include <set>
 
 namespace {
@@ -19,7 +20,10 @@ std::string stateName(GameState state) {
         case GameState::Dashing:          return "dashing";
         case GameState::ChoosingSaveSlot: return "saving";
         case GameState::ChoosingLoadSlot: return "loading";
+        case GameState::EnteringCode:     return "entering a code";
+        case GameState::InObstacle:       return "inside an obstacle";
         case GameState::Paused:           return "paused";
+        case GameState::OutOfLives:       return "out of lives";
         case GameState::Completed:        return "complete";
         case GameState::Defeated:         return "defeated";
     }
@@ -163,24 +167,36 @@ std::vector<std::string> renderRoom(const Gauntlet& game) {
     for (RoomObject* object : room->getObjects()) {
         const Obstacle* obstacle = dynamic_cast<const Obstacle*>(object);
         if (obstacle && !obstacle->isCleared()) {
-            place(obstacle->getPosition(), obstacle->getSymbol());
+            place(obstacle->getPosition(), game.symbolFor(game.getCurrentRoomNumber(), obstacle));
         }
     }
     place(game.getPlayer().getPosition(), '@');
 
-    auto border = [&](const Position& exit, bool open, char symbol) {
-        std::string line = "+" + std::string(layout.width, '-') + "+";
-        if (open) {
-            line[exit.x + 1] = symbol;
+    // The grid inside a one-tile margin: walls outline the floor, and whatever lies beyond them stays blank.
+    std::vector<std::string> lines(layout.height + 2, std::string(layout.width + 2, ' '));
+    for (int y = -1; y <= layout.height; ++y) {
+        for (int x = -1; x <= layout.width; ++x) {
+            if (layout.contains({x, y})) {
+                lines[y + 1][x + 1] = grid[y][x];
+                continue;
+            }
+            bool touches_floor = false;
+            for (int dy = -1; dy <= 1; ++dy) {
+                for (int dx = -1; dx <= 1; ++dx) {
+                    touches_floor = touches_floor || layout.contains({x + dx, y + dy});
+                }
+            }
+            lines[y + 1][x + 1] = touches_floor ? '#' : ' ';
         }
-        return line;
-    };
-    std::vector<std::string> lines;
-    lines.push_back(border(layout.door, room->getExit(Environment::kForward) != nullptr, '^'));
-    for (const std::string& row : grid) {
-        lines.push_back("|" + row + "|");
     }
-    lines.push_back(border(layout.entry, room->getExit(Environment::kBack) != nullptr, 'v'));
+    auto mark_exit = [&](const Position& tile, Direction side, bool open, char symbol) {
+        Position wall = tile.step(side);
+        if (open) {
+            lines[wall.y + 1][wall.x + 1] = symbol;
+        }
+    };
+    mark_exit(layout.door, layout.door_side, room->getExit(Environment::kForward) != nullptr, '^');
+    mark_exit(layout.entry, layout.entry_side, room->getExit(Environment::kBack) != nullptr, 'v');
     return lines;
 }
 
@@ -214,6 +230,12 @@ std::vector<std::string> renderStatus(const Gauntlet& game) {
         game.getDashCooldown() == 0 ? "Dash: ready (" + game.keyHint(Command::Dash) + ")"
                                     : "Dash: " + std::to_string(game.getDashCooldown()) + " turns",
         shaken > 0 ? "Status: Shaken (" + std::to_string(shaken) + " turns)" : "Status: steady",
+        game.getOptions().hardcore ? "Lives: none to spare (hardcore)"
+        : game.hasUnlimitedLives() ? "Lives unlimited, " + game.getUnlimitedCountdown() + " left"
+        : game.getLives() >= Gauntlet::kMaxLives
+            ? "Lives " + std::to_string(game.getLives()) + "/" + std::to_string(Gauntlet::kMaxLives)
+            : "Lives " + std::to_string(game.getLives()) + "/" + std::to_string(Gauntlet::kMaxLives) +
+                  ", next in " + game.getNextLifeCountdown(),
     };
 }
 
@@ -222,7 +244,9 @@ std::vector<std::string> renderObstacles(const Gauntlet& game) {
     std::vector<std::string> lines = {"In this room:"};
     for (const Obstacle* obstacle : game.getEnvironment().getObstacles(game.getCurrentRoomNumber())) {
         std::string mark = obstacle->isCleared() ? "done" : obstacle == active ? "next" : "";
-        lines.push_back("  " + padRight(mark, 5) + padRight(obstacle->getLabel(), 25) + needs(*obstacle));
+        bool enterable = game.hasBoard(game.getCurrentRoomNumber(), obstacle);
+        lines.push_back("  " + padRight(mark, 5) + padRight(obstacle->getLabel(), 25) + needs(*obstacle) +
+                        (enterable ? "  X can enter" : ""));
     }
     return lines;
 }
@@ -230,13 +254,13 @@ std::vector<std::string> renderObstacles(const Gauntlet& game) {
 std::vector<std::string> renderMiniMap(const Gauntlet& game) {
     const int per_row = 10;
     const Environment& environment = game.getEnvironment();
-    std::vector<std::string> lines = {"Progress (# cleared, @ you, ahead: each room's hardest obstacle)"};
+    std::vector<std::string> lines = {"Progress (# cleared, @ you, X can be entered, ahead: each room's hardest obstacle)"};
     for (int first = 1; first <= game.getRoomCount(); first += per_row) {
         std::string row = padRight(std::to_string(first), 4);
         for (int number = first; number < first + per_row && number <= game.getRoomCount(); ++number) {
             row += number == game.getCurrentRoomNumber() ? '@'
                  : environment.isRoomCleared(number) ? '#'
-                 : environment.getObstacles(number).back()->getSymbol();
+                 : game.symbolFor(number, environment.getObstacles(number).back());
         }
         lines.push_back(row);
     }
@@ -343,24 +367,189 @@ std::vector<std::string> renderBestiary(const Gauntlet& game) {
     return lines;
 }
 
+std::vector<std::string> renderObstacleBoard(const Gauntlet& game) {
+    const ObstacleBoard* board = game.getBoard();
+    std::vector<std::string> lines;
+    if (!board) {
+        return lines;
+    }
+    // Three columns a tile: O can be solved now, # cannot yet, . is empty; [ ] is the cursor.
+    int size = board->getSize();
+    bool active = board->getFocus() == ObstacleBoard::Focus::Shape;
+    lines.push_back("+" + std::string(size * 3, 'v') + "+  <- the side facing you");
+    for (int y = 0; y < size; ++y) {
+        std::string row = "|";
+        for (int x = 0; x < size; ++x) {
+            Position tile(x, y);
+            char mark = board->isRemovable(tile) ? 'O'
+                      : board->isMonitoring() && board->loosensFromAnotherSide(tile) ? 'o'
+                      : board->hasBlock(tile) ? '#' : '.';
+            bool here = active && board->getCursor() == tile;
+            row += here ? '[' : ' ';
+            row += mark;
+            row += here ? ']' : ' ';
+        }
+        lines.push_back(row + "|");
+    }
+    lines.push_back("+" + std::string(size * 3, '-') + "+");
+    return lines;
+}
+
+std::vector<std::string> renderWandGrid(const Gauntlet& game) {
+    const ObstacleBoard* board = game.getBoard();
+    std::vector<std::string> lines;
+    if (!board) {
+        return lines;
+    }
+    // [ ] is the wand a move will push with its row or column, and ( ) a cursor being repositioned.
+    bool active = board->getFocus() == ObstacleBoard::Focus::Wands;
+    lines.push_back("+" + std::string(ObstacleBoard::kWandColumns * 3, '-') + "+  wands");
+    for (int y = 0; y < ObstacleBoard::kWandRows; ++y) {
+        std::string row = "|";
+        for (int x = 0; x < ObstacleBoard::kWandColumns; ++x) {
+            Position tile(x, y);
+            bool here = active && board->getWandCursor() == tile;
+            bool steering = here && board->isSteering();
+            row += steering ? '(' : here ? '[' : ' ';
+            row += board->wandAt(tile);
+            row += steering ? ')' : here ? ']' : ' ';
+        }
+        lines.push_back(row + "|");
+    }
+    lines.push_back("+" + std::string(ObstacleBoard::kWandColumns * 3, '-') + "+");
+    return lines;
+}
+
+std::vector<std::string> renderJournal(const Gauntlet& game) {
+    const Journal* journal = game.getJournal();
+    std::vector<std::string> lines;
+    if (!journal) {
+        return lines;
+    }
+    const std::vector<JournalEntry>& entries = journal->getEntries();
+    int boxes = Journal::boxesFor(journal->getCount());
+    Journal::Layout layout = Journal::layoutFor(boxes);
+    // Past the last screen, it shows the latest entries; every one stays in the database.
+    size_t first = entries.size() > static_cast<size_t>(boxes) ? entries.size() - boxes : 0;
+    int shown = static_cast<int>(entries.size() - first);
+    lines.push_back("Journal: " + std::to_string(journal->getCount()) + " " +
+                    (journal->getCount() == 1 ? "entry" : "entries") + ", " + std::to_string(boxes) + " boxes");
+    int rows = (boxes + layout.columns - 1) / layout.columns;
+    int selection = game.getJournalSelection();
+    auto border = [&](int above, int below) {
+        std::string line;
+        for (int column = 0; column < layout.columns; ++column) {
+            bool lit = (above >= 0 && above * layout.columns + column == selection) ||
+                       (below < rows && below * layout.columns + column == selection);
+            bool exists = (above >= 0 && above * layout.columns + column < boxes) ||
+                          (below < rows && below * layout.columns + column < boxes);
+            line += exists ? (lit ? "=" : "+") : " ";
+            line += std::string(layout.inner_width, exists ? (lit ? '=' : '-') : ' ');
+        }
+        return line + "+";
+    };
+    for (int row = 0; row < rows; ++row) {
+        lines.push_back(border(row - 1, row));
+        for (int text_row = 0; text_row < layout.inner_height; ++text_row) {
+            std::string line = "|";
+            for (int column = 0; column < layout.columns; ++column) {
+                int box = row * layout.columns + column;
+                std::string text(layout.inner_width, ' ');
+                if (box < shown) {
+                    text = Journal::boxLines(entries[first + box], layout.inner_width, layout.inner_height)[text_row];
+                }
+                line += text + "|";
+            }
+            lines.push_back(line);
+        }
+    }
+    lines.push_back(border(rows - 1, rows));
+    lines.push_back("");
+    if (game.isChoosingJournalFile()) {
+        lines.push_back("Move your journal to (Enter moves it; Esc cancels; ~ is your home directory):");
+        lines.push_back("  " + game.getJournalPathInput() + "_");
+    } else if (game.isWritingJournal()) {
+        if (!game.getJournalPrompt().empty()) {
+            lines.push_back("Idea: " + game.getJournalPrompt());
+        }
+        lines.push_back("Today's entry (Enter starts a new line; Enter on a blank line saves; Esc discards):");
+        lines.push_back("Double quotes cannot be used: your text is stored inside quotes in a CSV file.");
+        std::string draft = game.getJournalDraft();
+        size_t start = 0;
+        while (true) {
+            size_t end = draft.find('\n', start);
+            bool last = end == std::string::npos;
+            std::string line = last ? draft.substr(start) : draft.substr(start, end - start);
+            lines.push_back("  " + line + (last ? "_" : ""));
+            if (last) {
+                break;
+            }
+            start = end + 1;
+        }
+    } else {
+        if (!game.getJournalPrompt().empty()) {
+            lines.push_back("Idea: " + game.getJournalPrompt());
+            lines.push_back("Press Enter to write about it, or " + game.keyHint(Command::JournalIdea) + " for another.");
+            lines.push_back("");
+        }
+        if (selection < shown) {
+            const JournalEntry& entry = entries[first + selection];
+            lines.push_back(entry.date + ":");
+            for (const std::string& line : wrap(entry.body, kTextWidth - 2)) {
+                lines.push_back("  " + line);
+            }
+        } else {
+            lines.push_back("This box is empty.");
+        }
+        lines.push_back("");
+        lines.push_back("Press Enter to write an entry. Move keys choose a box to read in full. " +
+                        game.keyHint(Command::ShowJournal) + " closes.");
+        lines.push_back(game.keyHint(Command::JournalIdea) + " suggests a question to write about.");
+        lines.push_back(game.keyHint(Command::ExportJournal) + " exports every entry to a text file. " +
+                        game.keyHint(Command::PrintJournal) + " prints them. " +
+                        game.keyHint(Command::ChangeJournalFile) + " changes the journal's name and path.");
+        lines.push_back("Kept in " + journal->getPath());
+        int left = Journal::entriesToNextLife(journal->getCount());
+        lines.push_back(journal->getCount() < boxes
+            ? "Fill " + std::to_string(left) + " more " + (left == 1 ? "box" : "boxes") + " to earn a life and a bigger journal."
+            : "Write " + std::to_string(left) + " more " + (left == 1 ? "entry" : "entries") + " to earn a life.");
+    }
+    const auto& messages = game.getMessageLog().getMessages();
+    if (!messages.empty()) {
+        lines.push_back("");
+        lines.push_back("> " + messages.back());
+    }
+    return lines;
+}
+
 std::vector<std::string> renderHelp(const Gauntlet& game) {
     const Command commands[] = {
         Command::MoveNorthWest, Command::MoveNorth, Command::MoveNorthEast, Command::MoveWest,
         Command::MoveEast, Command::MoveSouthWest, Command::MoveSouth, Command::MoveSouthEast,
         Command::Wait, Command::Look, Command::Dash, Command::Clear, Command::Pause, Command::ShowInventory,
-        Command::ShowStats, Command::ShowBestiary, Command::ShowHelp, Command::Save, Command::Load,
-        Command::NewGame, Command::Quit,
+        Command::ShowStats, Command::ShowBestiary, Command::ShowHelp, Command::ShowJournal, Command::Save, Command::Load,
+        Command::EnterCode, Command::EnterObstacle, Command::NewGame, Command::Quit,
     };
     std::vector<std::string> lines = {
         "Controls",
         "  Walk onto E (Emotional Intelligence) and R (Resilience) tiles to collect them.",
         "  Clear a room's obstacles in the order listed, standing next to each one;",
         "  clearing spends what it needs and brings new E and R for the next.",
-        "  Each obstacle type has its own symbol. The door opens when all are cleared.",
+        "  Each obstacle type has its own symbol. The door (^) opens when all are cleared;",
+        "  step through the wall it is on. The v in the wall leads back a room.",
         "  Every move costs 1 health (2 while shaken), and ':' hazards cost more.",
-        "  Clearing an obstacle restores 10 + 3 per type. Attempting one unprepared",
+        "  Clearing an obstacle restores 5 + 2 per type. Attempting one unprepared",
         "  makes it strike back and leaves you shaken; wait to breathe it off.",
-        "  At 0 health you collapse back to the room's entry (hardcore: the run ends).",
+        "  At 0 health you collapse and lose a life, and the room starts over with its",
+        "  equipment closer to the door (hardcore: the run ends). You start with 5 lives;",
+        "  below 5, one returns every 30 minutes, even in a saved game while it is closed.",
+        "  With none left, play waits for one. A bonus code gives unlimited lives for a time.",
+        "  From room 44, every fifth room has X obstacles you can step inside, with no EI or R",
+        "  and no health cost. A move pushes a row or column of wands, wrapping round. Four in",
+        "  a row builds a skill: problem solving removes a block facing you that does not",
+        "  split the shape; reframing turns the shape. More skills appear in later rooms.",
+        "  J opens your journal, here or inside an obstacle. Each filled screen earns a life.",
+"  Journal entries cannot contain double quotes: they are stored quoted in a CSV file.",
         "",
     };
     for (Command command : commands) {
@@ -382,13 +571,86 @@ std::vector<StyledLine> renderStyledScreen(const Gauntlet& game) {
         case GameView::Stats:     return plain(renderStats(game));
         case GameView::Bestiary:  return plain(renderBestiary(game));
         case GameView::Help:      return plain(renderHelp(game));
+        case GameView::Journal:   return plain(renderJournal(game));
         case GameView::Room:      break;
+    }
+
+    if (const ObstacleBoard* board = game.getBoard()) {
+        const Player& player = game.getPlayer();
+        std::vector<std::string> left = renderObstacleBoard(game);
+        append(left, renderWandGrid(game));
+        bool on_wands = board->getFocus() == ObstacleBoard::Focus::Wands;
+        const std::map<char, Command> keys = {
+            {ObstacleBoard::kReframingWand, Command::Dash},
+            {ObstacleBoard::kSolvingWand, Command::Clear},
+            {ObstacleBoard::kThoughtRecordWand, Command::ThoughtRecord},
+            {ObstacleBoard::kSelfMonitoringWand, Command::SelfMonitor},
+            {ObstacleBoard::kPerspectiveWand, Command::TakePerspective},
+            {ObstacleBoard::kMindfulnessWand, Command::Mindfulness},
+        };
+        std::vector<std::string> info = {
+            "Inside " + game.getBoardObstacle()->getLabel() + ", Room " + std::to_string(game.getCurrentRoomNumber()),
+            "Health " + healthBar(player.getHealth(), player.getMaxHealth()) + " " + std::to_string(player.getHealth()) +
+                "/" + std::to_string(player.getMaxHealth()) + " (nothing here costs any)",
+            "Blocks left " + std::to_string(board->getBlocksLeft()),
+            "Four in a row builds a skill by " +
+                std::to_string(game.getWorld().difficultyFor(game.getCurrentRoomNumber()).uses_per_line) + ":",
+        };
+        for (const SkillRecord& skill : game.getWorld().skills) {
+            bool here = board->getWandKinds().find(skill.symbol) != std::string::npos;
+            if (here || game.getSkill(skill.symbol) > 0) {
+                info.push_back("  " + std::string(1, skill.symbol) + " " + padRight(skill.name, 19) +
+                               padRight(std::to_string(game.getSkill(skill.symbol)), 3) + "key " + game.keyHint(keys.at(skill.symbol)));
+            }
+        }
+        info.push_back("");
+        info.push_back(game.keyHint(Command::Look) + (on_wands ? " Work on the shape" : " Work on the wands"));
+        if (on_wands) {
+            info.push_back(game.keyHint(Command::Clear) + (board->isSteering() ? " Go back to pushing" : " Reposition without pushing"));
+        }
+        info.push_back(game.keyHint(Command::EnterObstacle) + " Step out; it stays as you left it");
+        info.push_back(game.keyHint(Command::Save) + " Save; loading it returns you to the room");
+        info.push_back(game.keyHint(Command::ShowJournal) + " Journal");
+        std::vector<StyledLine> board_lines = plain(sideBySide(left, info));
+        size_t left_width = 0;
+        for (const std::string& line : left) {
+            left_width = std::max(left_width, line.size());
+        }
+        for (size_t row = 0; row < left.size() && row < board_lines.size(); ++row) {
+            for (size_t column = 1; column + 1 < left[row].size(); ++column) {
+                char tile = board_lines[row].text[column];
+                board_lines[row].paint(column, column + 1, tile == 'O' ? ConsoleColor::Green
+                                                         : tile == 'o' ? ConsoleColor::Yellow
+                                                         : tile == '#' ? ConsoleColor::Red
+                                                         : tile == ObstacleBoard::kReframingWand ? ConsoleColor::Cyan
+                                                         : tile == ObstacleBoard::kSolvingWand ? ConsoleColor::Yellow
+                                                         : tile == ObstacleBoard::kThoughtRecordWand ? ConsoleColor::Green
+                                                         : tile == ObstacleBoard::kSelfMonitoringWand ? ConsoleColor::Magenta
+                                                         : tile == ObstacleBoard::kPerspectiveWand ? ConsoleColor::Blue
+                                                         : tile == ObstacleBoard::kMindfulnessWand ? ConsoleColor::White
+                                                         : tile == '[' || tile == ']' || tile == '(' || tile == ')' ? ConsoleColor::White
+                                                                                                                    : ConsoleColor::Default);
+            }
+        }
+        board_lines[1].paint(left_width + kGap.size(), board_lines[1].text.size(), healthColor(player.getHealth(), player.getMaxHealth()));
+        board_lines.emplace_back("");
+        board_lines.emplace_back("Objective: " + game.getObjective());
+        board_lines.emplace_back("");
+        const auto& messages = game.getMessageLog().getMessages();
+        const auto& tones = game.getMessageLog().getTones();
+        for (size_t i = 0; i < messages.size(); ++i) {
+            std::string text = "> " + messages[i];
+            board_lines.emplace_back(text);
+            board_lines.back().paint(0, text.size(), toneColor(tones[i]));
+        }
+        return board_lines;
     }
 
     std::vector<std::string> room = renderRoom(game);
     std::vector<std::string> panel = renderStatus(game);
     const size_t health_line = 2;
     const size_t status_line = 8;
+    const size_t lives_line = 9;
     panel.push_back("");
     append(panel, renderObstacles(game));
     std::vector<StyledLine> lines = plain(sideBySide(room, panel));
@@ -409,6 +671,7 @@ std::vector<StyledLine> renderStyledScreen(const Gauntlet& game) {
                                : tile == 'E' ? ConsoleColor::Cyan
                                : tile == 'R' ? ConsoleColor::Green
                                : tile == ':' ? ConsoleColor::Magenta
+                               : tile == WorldData::kEnterableSymbol ? ConsoleColor::Cyan
                                : obstacle_symbols.count(tile) ? ConsoleColor::Red
                                : ConsoleColor::Default;
             lines[row].paint(column, column + 1, color);
@@ -418,6 +681,12 @@ std::vector<StyledLine> renderStyledScreen(const Gauntlet& game) {
     lines[health_line].paint(panel_column, std::string::npos, healthColor(player.getHealth(), player.getMaxHealth()));
     if (player.hasStatus(StatusEffect::Shaken)) {
         lines[status_line].paint(panel_column, std::string::npos, ConsoleColor::Yellow);
+    }
+
+    if (game.hasUnlimitedLives()) {
+        lines[lives_line].paint(panel_column, std::string::npos, ConsoleColor::Green);
+    } else if (!game.getOptions().hardcore && game.getLives() < Gauntlet::kMaxLives) {
+        lines[lives_line].paint(panel_column, std::string::npos, game.getLives() <= 1 ? ConsoleColor::Red : ConsoleColor::Yellow);
     }
 
     auto add = [&lines](const std::string& text, ConsoleColor color = ConsoleColor::Default) {
@@ -436,11 +705,12 @@ std::vector<StyledLine> renderStyledScreen(const Gauntlet& game) {
         for (size_t column = 4; column < map[i].size(); ++column) {
             char room_mark = map[i][column];
             lines.back().paint(column, column + 1, room_mark == '#' ? ConsoleColor::Green
-                                                 : room_mark == '@' ? ConsoleColor::White : ConsoleColor::Red);
+                                                 : room_mark == '@' ? ConsoleColor::White
+                                                 : room_mark == WorldData::kEnterableSymbol ? ConsoleColor::Cyan : ConsoleColor::Red);
         }
     }
     add("");
-    add("Objective: " + game.getObjective(), game.getState() == GameState::Defeated ? ConsoleColor::Red
+    add("Objective: " + game.getObjective(), game.getState() == GameState::Defeated || game.getState() == GameState::OutOfLives ? ConsoleColor::Red
                                            : game.getState() == GameState::Completed ? ConsoleColor::Green
                                                                                      : ConsoleColor::Default);
     add("");

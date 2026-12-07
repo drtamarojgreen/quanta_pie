@@ -42,8 +42,9 @@ inline std::map<std::string, std::string> customWorldTables() {
          "4,3,1,3\n"
          "5,3,2,6\n"},
         {"gauntlet_layouts.csv",
-         "layout_id,name,width,height,door_x,door_y,entry_x,entry_y\n"
-         "7,Compact,7,5,3,0,3,4\n"},
+         "layout_id,name,width,height,door_x,door_y,door_side,entry_x,entry_y,entry_side\n"
+         "7,Compact,7,5,3,0,north,3,4,south\n"},
+        {"gauntlet_layout_rows.csv", "layout_id,row,tiles\n"},
         {"gauntlet_spawn_points.csv",
          "spawn_point_id,layout_id,kind,slot,x,y\n"
          "1,7,EI,1,1,1\n"
@@ -52,6 +53,12 @@ inline std::map<std::string, std::string> customWorldTables() {
          "4,7,EI,4,5,1\n"
          "5,7,EI,5,1,2\n"
          "6,7,R,1,5,2\n"},
+        {"gauntlet_restart_spawn_points.csv", "restart_spawn_point_id,layout_id,restart,kind,slot,x,y\n"},
+        {"gauntlet_obstacle_boards.csv", "room_id,sequence,row,tiles\n"},
+        {"journal_prompts.csv", "prompt_id,prompt\n2,Second question?\n1,First question?\n"},
+        {"gauntlet_board_difficulty.csv", "from_room,pushes_to_line,uses_per_line\n1,1,3\n"},
+        {"gauntlet_skills.csv", "symbol,name,first_room,description\nF,reframing,1,Turn it.\nP,problem solving,1,Take it.\n"},
+        {"gauntlet_bonus_codes.csv", "code,minutes\nQUICK15,15\nlong30,30\n"},
         {"gauntlet_obstacle_points.csv",
          "obstacle_point_id,layout_id,slot,x,y\n"
          "1,7,1,2,0\n"
